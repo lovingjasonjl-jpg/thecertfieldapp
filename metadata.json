@@ -1,0 +1,6 @@
+{
+  "name": "The CERT Field App",
+  "description": "Field coordination app for emergency response patrol teams with a live unit location map, patrol zone assignments, and team communications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

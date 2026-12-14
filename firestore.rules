@@ -1,0 +1,483 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidRole(role) {
+      return role is string && role.size() >= 2 && role.size() <= 32;
+    }
+
+    function isValidRoleList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 16 &&
+             list[0] is string &&
+             list[0].size() >= 2 &&
+             list[0].size() <= 32;
+    }
+
+    function isValidStatusCodeMap(mapVal) {
+      return mapVal is map &&
+             mapVal.size() <= 5 &&
+             mapVal.keys().hasOnly(['PATROLLING', 'RESPONDING', 'HOLDING', 'ALERT', 'OFF_DUTY']);
+    }
+
+    function isValidQuickRadioCodeList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 24 &&
+             list[0] is map &&
+             list[0].keys().hasAll(['code', 'label', 'type']) &&
+             list[0].keys().hasOnly(['code', 'label', 'type']) &&
+             list[0].code is string && list[0].code.size() >= 1 && list[0].code.size() <= 20 &&
+             list[0].label is string && list[0].label.size() >= 1 && list[0].label.size() <= 48 &&
+             list[0].type in ['TEXT', 'STATUS_UPDATE', 'ALERT', 'CHECK_IN'];
+    }
+
+    function isValidAlertPresetList(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 16 &&
+             list[0] is map &&
+             list[0].keys().hasAll(['code', 'title', 'message']) &&
+             list[0].keys().hasOnly(['code', 'title', 'message']) &&
+             list[0].code is string && list[0].code.size() >= 1 && list[0].code.size() <= 20 &&
+             list[0].title is string && list[0].title.size() >= 2 && list[0].title.size() <= 48 &&
+             list[0].message is string && list[0].message.size() >= 2 && list[0].message.size() <= 300;
+    }
+
+    function isValidUnitStatus(status) {
+      return status in ['PATROLLING', 'RESPONDING', 'HOLDING', 'ALERT', 'OFF_DUTY'];
+    }
+
+    function isValidPriority(priority) {
+      return priority in ['ROUTINE', 'ELEVATED', 'CRITICAL'];
+    }
+
+    function isValidZoneStatus(status) {
+      return status in ['ACTIVE', 'CLEARED', 'STANDBY'];
+    }
+
+    function isValidShapeType(shapeType) {
+      return shapeType in ['CIRCLE', 'POLYGON', 'ROUTE'];
+    }
+
+    function isValidMessageType(msgType) {
+      return msgType in ['TEXT', 'STATUS_UPDATE', 'ALERT', 'CHECK_IN'];
+    }
+
+    function isValidLat(lat) {
+      return lat is number && lat >= -90 && lat <= 90;
+    }
+
+    function isValidLng(lng) {
+      return lng is number && lng >= -180 && lng <= 180;
+    }
+
+    function isValidMemberUids(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 50 &&
+             list[0] is string;
+    }
+
+    function getOperation(operationId) {
+      return get(/databases/$(database)/documents/operations/$(operationId));
+    }
+
+    function isOperationMember(operationId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/operations/$(operationId)) &&
+             request.auth.uid in getOperation(operationId).data.memberUids;
+    }
+
+    function isOperationCommander(operationId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/operations/$(operationId)) &&
+             getOperation(operationId).data.commanderUid == request.auth.uid;
+    }
+
+    function isValidMemberPermissionsMap(perms) {
+      return perms is map && perms.size() <= 50;
+    }
+
+    function memberAllowsByDefaultTrue(opData, uid, rightKey) {
+      let hasPerms = ('memberPermissions' in opData) && (uid in opData.memberPermissions);
+      return uid == opData.commanderUid ||
+             !hasPerms ||
+             !(rightKey in opData.memberPermissions[uid]) ||
+             opData.memberPermissions[uid][rightKey] == true;
+    }
+
+    function memberAllowsByDefaultFalse(opData, uid, rightKey) {
+      let hasPerms = ('memberPermissions' in opData) && (uid in opData.memberPermissions);
+      return uid == opData.commanderUid ||
+             (hasPerms &&
+              (rightKey in opData.memberPermissions[uid]) &&
+              opData.memberPermissions[uid][rightKey] == true);
+    }
+
+    // --- VALIDATION HELPERS ---
+
+    function isValidOperatorProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 24 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             isValidRole(data.role) &&
+             (!('customRoles' in data) || isValidRoleList(data.customRoles)) &&
+             (!('statusCodes' in data) || isValidStatusCodeMap(data.statusCodes)) &&
+             (!('statusLabels' in data) || isValidStatusCodeMap(data.statusLabels)) &&
+             (!('quickRadioCodes' in data) || isValidQuickRadioCodeList(data.quickRadioCodes)) &&
+             (!('alertBannerTitle' in data) || (data.alertBannerTitle is string && data.alertBannerTitle.size() >= 2 && data.alertBannerTitle.size() <= 120)) &&
+             (!('alertBroadcastBody' in data) || (data.alertBroadcastBody is string && data.alertBroadcastBody.size() >= 2 && data.alertBroadcastBody.size() <= 300)) &&
+             (!('alertStandDownBody' in data) || (data.alertStandDownBody is string && data.alertStandDownBody.size() >= 2 && data.alertStandDownBody.size() <= 300)) &&
+             (!('alertPresets' in data) || isValidAlertPresetList(data.alertPresets)) &&
+             (!('activeOperationId' in data) || (data.activeOperationId is string && data.activeOperationId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOperationInvite(data) {
+      return isValidJoinCode(data.joinCode) &&
+             isValidId(data.operationId) &&
+             data.operationName is string && data.operationName.size() >= 3 && data.operationName.size() <= 60 &&
+             data.commanderUid is string && data.commanderUid.size() >= 1 && data.commanderUid.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidOperation(data) {
+      return data.name is string && data.name.size() >= 3 && data.name.size() <= 60 &&
+             isValidJoinCode(data.joinCode) &&
+             data.commanderUid is string && data.commanderUid.size() >= 1 && data.commanderUid.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.commanderUid in data.memberUids &&
+             (!('memberPermissions' in data) || isValidMemberPermissionsMap(data.memberPermissions)) &&
+             data.squadNames is list && data.squadNames.size() >= 1 && data.squadNames.size() <= 12 &&
+             (data.squadNames[0] is string && data.squadNames[0].size() >= 2 && data.squadNames[0].size() <= 32) &&
+             (!('roleNames' in data) || isValidRoleList(data.roleNames)) &&
+             (!('statusCodes' in data) || isValidStatusCodeMap(data.statusCodes)) &&
+             (!('statusLabels' in data) || isValidStatusCodeMap(data.statusLabels)) &&
+             (!('quickRadioCodes' in data) || isValidQuickRadioCodeList(data.quickRadioCodes)) &&
+             (!('alertBannerTitle' in data) || (data.alertBannerTitle is string && data.alertBannerTitle.size() >= 2 && data.alertBannerTitle.size() <= 120)) &&
+             (!('alertBroadcastBody' in data) || (data.alertBroadcastBody is string && data.alertBroadcastBody.size() >= 2 && data.alertBroadcastBody.size() <= 300)) &&
+             (!('alertStandDownBody' in data) || (data.alertStandDownBody is string && data.alertStandDownBody.size() >= 2 && data.alertStandDownBody.size() <= 300)) &&
+             (!('alertPresets' in data) || isValidAlertPresetList(data.alertPresets)) &&
+             data.activeAlert is bool &&
+             (!('activeAlertLabel' in data) || (data.activeAlertLabel is string && data.activeAlertLabel.size() <= 120)) &&
+             isValidLat(data.centerLat) &&
+             isValidLng(data.centerLng) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFieldUnit(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidId(data.operationId) &&
+             isValidMemberUids(data.memberUids) &&
+             data.callsign is string && data.callsign.size() >= 2 && data.callsign.size() <= 24 &&
+             data.squadName is string && data.squadName.size() >= 2 && data.squadName.size() <= 32 &&
+             isValidRole(data.role) &&
+             isValidUnitStatus(data.status) &&
+             isValidLat(data.latitude) &&
+             isValidLng(data.longitude) &&
+             data.accuracyMeters is number && data.accuracyMeters >= 0 && data.accuracyMeters <= 10000 &&
+             data.headingDegrees is number && data.headingDegrees >= 0 && data.headingDegrees <= 360 &&
+             data.speedMps is number && data.speedMps >= 0 && data.speedMps <= 200 &&
+             data.batteryPercent is int && data.batteryPercent >= 0 && data.batteryPercent <= 100 &&
+             (!('assignedZoneId' in data) || (data.assignedZoneId is string && data.assignedZoneId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPatrolZone(data) {
+      return isValidId(data.operationId) &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidMemberUids(data.memberUids) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 48 &&
+             data.assignedTeam is string && data.assignedTeam.size() >= 2 && data.assignedTeam.size() <= 32 &&
+             isValidPriority(data.priority) &&
+             isValidZoneStatus(data.zoneStatus) &&
+             isValidShapeType(data.shapeType) &&
+             isValidLat(data.centerLat) &&
+             isValidLng(data.centerLng) &&
+             data.radiusMeters is number && data.radiusMeters >= 10 && data.radiusMeters <= 25000 &&
+             data.polygonLats is list && data.polygonLats.size() <= 24 &&
+             data.polygonLngs is list && data.polygonLngs.size() == data.polygonLats.size() &&
+             (data.polygonLats.size() == 0 || (data.polygonLats[0] is number && data.polygonLngs[0] is number)) &&
+             (data.shapeType != 'POLYGON' || data.polygonLats.size() >= 3) &&
+             (data.shapeType != 'ROUTE' || data.polygonLats.size() >= 2) &&
+             data.colorHex is string && data.colorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+             (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 300)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommsMessage(data) {
+      return isValidId(data.operationId) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderCallsign is string && data.senderCallsign.size() >= 2 && data.senderCallsign.size() <= 24 &&
+             data.senderSquad is string && data.senderSquad.size() >= 2 && data.senderSquad.size() <= 32 &&
+             data.targetChannel is string && data.targetChannel.size() >= 2 && data.targetChannel.size() <= 32 &&
+             isValidMessageType(data.messageType) &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+             (!('latitude' in data) || isValidLat(data.latitude)) &&
+             (!('longitude' in data) || isValidLng(data.longitude)) &&
+             isValidMemberUids(data.memberUids) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- 1. PRIVATE OPERATOR PROFILES ---
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'callsign', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'callsign', 'displayName', 'role', 'customRoles', 'statusCodes', 'statusLabels', 'quickRadioCodes', 'alertBannerTitle', 'alertBroadcastBody', 'alertStandDownBody', 'alertPresets', 'activeOperationId', 'createdAt', 'updatedAt']) &&
+                       isValidOperatorProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidOperatorProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['callsign', 'displayName', 'role', 'customRoles', 'statusCodes', 'statusLabels', 'quickRadioCodes', 'alertBannerTitle', 'alertBroadcastBody', 'alertStandDownBody', 'alertPresets', 'activeOperationId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 2. OPERATION INVITE CODES ---
+    match /operation_invites/{joinCode} {
+      allow get: if isSignedIn() && isValidJoinCode(joinCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidJoinCode(joinCode) &&
+                       incoming().joinCode == joinCode &&
+                       incoming().commanderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['joinCode', 'operationId', 'operationName', 'commanderUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['joinCode', 'operationId', 'operationName', 'commanderUid', 'createdAt']) &&
+                       isValidOperationInvite(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidJoinCode(joinCode) &&
+                       existing().commanderUid == request.auth.uid;
+    }
+
+    function canUpdateOperationBody(existingOp, nextOp) {
+      let changed = nextOp.diff(existingOp).affectedKeys();
+      let uid = request.auth.uid;
+      return (
+               // Action 1: Commander updates operation settings, squads, roles, 10-codes, alerts, memberPermissions, or membership
+               (existingOp.commanderUid == uid &&
+                changed.hasOnly(['name', 'squadNames', 'roleNames', 'statusCodes', 'statusLabels', 'quickRadioCodes', 'alertBannerTitle', 'alertBroadcastBody', 'alertStandDownBody', 'alertPresets', 'activeAlert', 'activeAlertLabel', 'centerLat', 'centerLng', 'memberUids', 'memberPermissions', 'updatedAt'])) ||
+               // Action 2 & 3: Operator joins via invite code or non-commander leaves operation
+               (changed.hasOnly(['memberUids', 'updatedAt']) &&
+                (
+                  (!(uid in existingOp.memberUids) &&
+                   uid in nextOp.memberUids &&
+                   nextOp.memberUids.hasAll(existingOp.memberUids) &&
+                   nextOp.memberUids.size() == existingOp.memberUids.size() + 1) ||
+                  (uid in existingOp.memberUids &&
+                   uid != existingOp.commanderUid &&
+                   !(uid in nextOp.memberUids) &&
+                   existingOp.memberUids.hasAll(nextOp.memberUids) &&
+                   nextOp.memberUids.size() == existingOp.memberUids.size() - 1)
+                )) ||
+               // Action 4, 5, 6: Joined members with granted rights trigger alerts, manage teams/roles, or edit 10-codes
+               (uid in existingOp.memberUids &&
+                (
+                  (changed.hasOnly(['activeAlert', 'activeAlertLabel', 'updatedAt']) &&
+                   memberAllowsByDefaultTrue(existingOp, uid, 'canTriggerAlerts')) ||
+                  (changed.hasOnly(['squadNames', 'roleNames', 'updatedAt']) &&
+                   memberAllowsByDefaultFalse(existingOp, uid, 'canManageTeams')) ||
+                  (changed.hasOnly(['statusCodes', 'statusLabels', 'quickRadioCodes', 'alertBannerTitle', 'alertBroadcastBody', 'alertStandDownBody', 'alertPresets', 'updatedAt']) &&
+                   memberAllowsByDefaultFalse(existingOp, uid, 'canEditCodes'))
+                ))
+             ) &&
+             isValidOperation(nextOp);
+    }
+
+    // --- 3. OPERATIONS (SHARED WORKSPACE) ---
+    match /operations/{operationId} {
+      allow get: if isSignedIn() &&
+                    isValidId(operationId) &&
+                    (resource == null || request.auth.uid in existing().memberUids || existing().commanderUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(operationId) &&
+                       incoming().commanderUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().keys().hasAll(['name', 'joinCode', 'commanderUid', 'memberUids', 'squadNames', 'activeAlert', 'centerLat', 'centerLng', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'joinCode', 'commanderUid', 'memberUids', 'memberPermissions', 'squadNames', 'roleNames', 'statusCodes', 'statusLabels', 'quickRadioCodes', 'alertBannerTitle', 'alertBroadcastBody', 'alertStandDownBody', 'alertPresets', 'activeAlert', 'activeAlertLabel', 'centerLat', 'centerLng', 'createdAt', 'updatedAt']) &&
+                       isValidOperation(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(operationId) &&
+                       request.resource.data.commanderUid == resource.data.commanderUid &&
+                       request.resource.data.joinCode == resource.data.joinCode &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       canUpdateOperationBody(resource.data, request.resource.data);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(operationId) &&
+                       existing().commanderUid == request.auth.uid;
+
+      // --- 3A. LIVE FIELD UNITS SUBCOLLECTION ---
+      match /units/{unitUid} {
+        allow get: if isSignedIn() && isValidId(operationId) && isValidId(unitUid) && isOperationMember(operationId);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(unitUid) &&
+                         unitUid == request.auth.uid &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().operationId == operationId &&
+                         incoming().keys().hasAll(['userId', 'operationId', 'memberUids', 'callsign', 'squadName', 'role', 'status', 'latitude', 'longitude', 'accuracyMeters', 'headingDegrees', 'speedMps', 'batteryPercent', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'operationId', 'memberUids', 'callsign', 'squadName', 'role', 'status', 'latitude', 'longitude', 'accuracyMeters', 'headingDegrees', 'speedMps', 'batteryPercent', 'assignedZoneId', 'createdAt', 'updatedAt']) &&
+                         isValidFieldUnit(incoming()) &&
+                         isOperationMember(operationId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(unitUid) &&
+                         isValidFieldUnit(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().operationId == existing().operationId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isOperationMember(operationId) &&
+                         (
+                           // Action 1: Operator updates their own live telemetry, callsign, squad, status, or zone
+                           (unitUid == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'callsign', 'squadName', 'role', 'status', 'latitude', 'longitude', 'accuracyMeters', 'headingDegrees', 'speedMps', 'batteryPercent', 'assignedZoneId', 'updatedAt'])) ||
+                           // Action 2: Commander or delegated team manager assigns squad, role, or patrol zone to a unit
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['squadName', 'role', 'assignedZoneId', 'memberUids', 'updatedAt']) &&
+                            (isOperationCommander(operationId) ||
+                             memberAllowsByDefaultFalse(getOperation(operationId).data, request.auth.uid, 'canManageTeams'))) ||
+                           // Action 3: Member syncs denormalized memberUids to match parent operation
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                            incoming().memberUids == getOperation(operationId).data.memberUids)
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(unitUid) &&
+                         (unitUid == request.auth.uid || isOperationCommander(operationId));
+      }
+
+      // --- 3B. PATROL ZONES SUBCOLLECTION ---
+      match /zones/{zoneId} {
+        allow get: if isSignedIn() && isValidId(operationId) && isValidId(zoneId) && isOperationMember(operationId);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(zoneId) &&
+                         incoming().createdByUid == request.auth.uid &&
+                         incoming().operationId == operationId &&
+                         incoming().keys().hasAll(['operationId', 'createdByUid', 'memberUids', 'name', 'assignedTeam', 'priority', 'zoneStatus', 'shapeType', 'centerLat', 'centerLng', 'radiusMeters', 'polygonLats', 'polygonLngs', 'colorHex', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['operationId', 'createdByUid', 'memberUids', 'name', 'assignedTeam', 'priority', 'zoneStatus', 'shapeType', 'centerLat', 'centerLng', 'radiusMeters', 'polygonLats', 'polygonLngs', 'colorHex', 'instructions', 'createdAt', 'updatedAt']) &&
+                         isValidPatrolZone(incoming()) &&
+                         isOperationMember(operationId) &&
+                         memberAllowsByDefaultTrue(getOperation(operationId).data, request.auth.uid, 'canManageZones');
+
+        allow update: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(zoneId) &&
+                         isValidPatrolZone(incoming()) &&
+                         incoming().operationId == existing().operationId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isOperationMember(operationId) &&
+                         (
+                           // Action 1: Creator (with zone permission) or commander updates zone details, assignment, geometry, or status
+                           (((existing().createdByUid == request.auth.uid && memberAllowsByDefaultTrue(getOperation(operationId).data, request.auth.uid, 'canManageZones')) ||
+                             isOperationCommander(operationId)) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'assignedTeam', 'priority', 'zoneStatus', 'shapeType', 'centerLat', 'centerLng', 'radiusMeters', 'polygonLats', 'polygonLngs', 'colorHex', 'instructions', 'memberUids', 'updatedAt'])) ||
+                           // Action 2: Permitted operation member updates zone status or team assignment during active patrol
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['zoneStatus', 'assignedTeam', 'updatedAt']) &&
+                            memberAllowsByDefaultTrue(getOperation(operationId).data, request.auth.uid, 'canManageZones')) ||
+                           // Action 3: Member syncs denormalized memberUids to match parent operation
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                            incoming().memberUids == getOperation(operationId).data.memberUids)
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(zoneId) &&
+                         isOperationMember(operationId) &&
+                         ((existing().createdByUid == request.auth.uid && memberAllowsByDefaultTrue(getOperation(operationId).data, request.auth.uid, 'canManageZones')) ||
+                          isOperationCommander(operationId));
+      }
+
+      // --- 3C. TEAM COMMS MESSAGES SUBCOLLECTION ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(operationId) && isValidId(messageId) && isOperationMember(operationId);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(messageId) &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().operationId == operationId &&
+                         incoming().keys().hasAll(['operationId', 'senderUid', 'senderCallsign', 'senderSquad', 'targetChannel', 'messageType', 'body', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['operationId', 'senderUid', 'senderCallsign', 'senderSquad', 'targetChannel', 'messageType', 'body', 'latitude', 'longitude', 'memberUids', 'createdAt']) &&
+                         isValidCommsMessage(incoming()) &&
+                         isOperationMember(operationId) &&
+                         memberAllowsByDefaultTrue(getOperation(operationId).data, request.auth.uid, 'canSendComms');
+
+        allow update: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(messageId) &&
+                         isValidCommsMessage(incoming()) &&
+                         isOperationMember(operationId) &&
+                         incoming().operationId == existing().operationId &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids']) &&
+                         incoming().memberUids == getOperation(operationId).data.memberUids;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(operationId) &&
+                         isValidId(messageId) &&
+                         isOperationMember(operationId) &&
+                         (existing().senderUid == request.auth.uid || isOperationCommander(operationId));
+      }
+    }
+  }
+}

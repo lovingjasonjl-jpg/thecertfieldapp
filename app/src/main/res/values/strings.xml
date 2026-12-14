@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">The CERT Field App</string>
+    <string name="nav_live_map">Live Map</string>
+    <string name="nav_patrol_zones">Zones</string>
+    <string name="nav_teams">Teams</string>
+    <string name="nav_comms">Comms</string>
+    <string name="location_permission_title">Live GPS Tracking</string>
+    <string name="location_permission_desc">The CERT Field App shares your live field coordinates with joined operation teammates during an active patrol or response.</string>
+    <string name="grant_location_permission">Enable GPS</string>
+    <string name="sign_in_title">The CERT Field App</string>
+    <string name="sign_in_subtitle">Sign in with your Google account to sync live unit locations, patrol zone assignments, and field radio comms.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+</resources>

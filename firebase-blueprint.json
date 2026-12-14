@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "OperatorProfile": {
+      "title": "OperatorProfile",
+      "description": "Field operator profile and active operation selection stored privately per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the operator" },
+        "callsign": { "type": "string", "description": "Tactical callsign (2-24 chars)" },
+        "displayName": { "type": "string", "description": "Operator display name" },
+        "role": { "type": "string", "description": "Customizable operator role title (2-32 chars)" },
+        "customRoles": { "type": "array", "description": "Optional customized list of role names (1-16)" },
+        "statusCodes": { "type": "object", "description": "Optional customized 10-code strings keyed by UnitStatus" },
+        "statusLabels": { "type": "object", "description": "Optional customized status labels keyed by UnitStatus" },
+        "quickRadioCodes": { "type": "array", "description": "Optional customized quick radio 10-code presets (1-24)" },
+        "alertBannerTitle": { "type": "string", "description": "Optional custom emergency alert banner text" },
+        "alertBroadcastBody": { "type": "string", "description": "Optional custom emergency alert dispatch message" },
+        "alertStandDownBody": { "type": "string", "description": "Optional custom emergency alert stand-down message" },
+        "alertPresets": { "type": "array", "description": "Optional customized emergency alert presets (1-16)" },
+        "activeOperationId": { "type": "string", "description": "Optional active operation ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "callsign", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "OperationInvite": {
+      "title": "OperationInvite",
+      "description": "6-character join code lookup document linking to an active CERT operation.",
+      "type": "object",
+      "properties": {
+        "joinCode": { "type": "string", "description": "6-char uppercase alphanumeric code" },
+        "operationId": { "type": "string", "description": "Target operation document ID" },
+        "operationName": { "type": "string", "description": "Operation name" },
+        "commanderUid": { "type": "string", "description": "Creator commander UID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["joinCode", "operationId", "operationName", "commanderUid", "createdAt"]
+    },
+    "Operation": {
+      "title": "Operation",
+      "description": "CERT field operation workspace containing squads, member UIDs, and alert state.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Operation name (3-60 chars)" },
+        "joinCode": { "type": "string", "description": "6-char uppercase invite code" },
+        "commanderUid": { "type": "string", "description": "Commander UID" },
+        "memberUids": { "type": "array", "description": "Bounded list (1-50) of joined operator UIDs" },
+        "memberPermissions": { "type": "object", "description": "Optional per-member rights map keyed by operator UID" },
+        "squadNames": { "type": "array", "description": "Bounded list (1-12) of team/squad names" },
+        "roleNames": { "type": "array", "description": "Optional customizable list (1-16) of operation role names" },
+        "statusCodes": { "type": "object", "description": "Optional customized 10-code strings keyed by UnitStatus" },
+        "statusLabels": { "type": "object", "description": "Optional customized status labels keyed by UnitStatus" },
+        "quickRadioCodes": { "type": "array", "description": "Optional customized quick radio 10-code presets (1-24)" },
+        "alertBannerTitle": { "type": "string", "description": "Optional custom emergency alert banner text" },
+        "alertBroadcastBody": { "type": "string", "description": "Optional custom emergency alert dispatch message" },
+        "alertStandDownBody": { "type": "string", "description": "Optional custom emergency alert stand-down message" },
+        "alertPresets": { "type": "array", "description": "Optional customized emergency alert presets (1-16)" },
+        "activeAlert": { "type": "boolean", "description": "Active emergency response alert banner flag" },
+        "activeAlertLabel": { "type": "string", "description": "Optional headline for currently active alert preset" },
+        "centerLat": { "type": "number", "description": "Operation map center latitude" },
+        "centerLng": { "type": "number", "description": "Operation map center longitude" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["name", "joinCode", "commanderUid", "memberUids", "squadNames", "activeAlert", "centerLat", "centerLng", "createdAt", "updatedAt"]
+    },
+    "FieldUnit": {
+      "title": "FieldUnit",
+      "description": "Live GPS position, status, squad assignment, and telemetry for an active field unit.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Operator UID matching document ID" },
+        "operationId": { "type": "string", "description": "Parent operation ID" },
+        "memberUids": { "type": "array", "description": "Denormalized operation member UIDs" },
+        "callsign": { "type": "string", "description": "Unit callsign (2-24 chars)" },
+        "squadName": { "type": "string", "description": "Assigned team/squad name" },
+        "role": { "type": "string", "description": "Customizable field unit role title (2-32 chars)" },
+        "status": { "type": "string", "enum": ["PATROLLING", "RESPONDING", "HOLDING", "ALERT", "OFF_DUTY"] },
+        "latitude": { "type": "number", "description": "WGS84 latitude" },
+        "longitude": { "type": "number", "description": "WGS84 longitude" },
+        "accuracyMeters": { "type": "number", "description": "GPS accuracy in meters" },
+        "headingDegrees": { "type": "number", "description": "Bearing in degrees (0-360)" },
+        "speedMps": { "type": "number", "description": "Speed in m/s" },
+        "batteryPercent": { "type": "integer", "description": "Device battery 0-100" },
+        "assignedZoneId": { "type": "string", "description": "Optional assigned patrol zone ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "operationId", "memberUids", "callsign", "squadName", "role", "status", "latitude", "longitude", "accuracyMeters", "headingDegrees", "speedMps", "batteryPercent", "createdAt", "updatedAt"]
+    },
+    "PatrolZone": {
+      "title": "PatrolZone",
+      "description": "Geofenced patrol sector or polygon area assigned to a specific team/squad.",
+      "type": "object",
+      "properties": {
+        "operationId": { "type": "string", "description": "Parent operation ID" },
+        "createdByUid": { "type": "string", "description": "Creator UID" },
+        "memberUids": { "type": "array", "description": "Denormalized operation member UIDs" },
+        "name": { "type": "string", "description": "Patrol sector name (2-48 chars)" },
+        "assignedTeam": { "type": "string", "description": "Assigned squad/team name" },
+        "priority": { "type": "string", "enum": ["ROUTINE", "ELEVATED", "CRITICAL"] },
+        "zoneStatus": { "type": "string", "enum": ["ACTIVE", "CLEARED", "STANDBY"] },
+        "shapeType": { "type": "string", "enum": ["CIRCLE", "POLYGON", "ROUTE"] },
+        "centerLat": { "type": "number", "description": "Zone center or route midpoint latitude" },
+        "centerLng": { "type": "number", "description": "Zone center or route midpoint longitude" },
+        "radiusMeters": { "type": "number", "description": "Radius in meters for circular zones" },
+        "polygonLats": { "type": "array", "description": "Polygon corner or route waypoint latitudes (0-24)" },
+        "polygonLngs": { "type": "array", "description": "Polygon corner or route waypoint longitudes (0-24)" },
+        "colorHex": { "type": "string", "description": "Hex color string #RRGGBB" },
+        "instructions": { "type": "string", "description": "Optional patrol instructions (0-300 chars)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["operationId", "createdByUid", "memberUids", "name", "assignedTeam", "priority", "zoneStatus", "shapeType", "centerLat", "centerLng", "radiusMeters", "polygonLats", "polygonLngs", "colorHex", "createdAt", "updatedAt"]
+    },
+    "CommsMessage": {
+      "title": "CommsMessage",
+      "description": "Real-time field radio message or status check-in within an operation.",
+      "type": "object",
+      "properties": {
+        "operationId": { "type": "string", "description": "Parent operation ID" },
+        "senderUid": { "type": "string", "description": "Sender UID" },
+        "senderCallsign": { "type": "string", "description": "Sender callsign" },
+        "senderSquad": { "type": "string", "description": "Sender squad name" },
+        "targetChannel": { "type": "string", "description": "ALL HANDS or specific squad name" },
+        "messageType": { "type": "string", "enum": ["TEXT", "STATUS_UPDATE", "ALERT", "CHECK_IN"] },
+        "body": { "type": "string", "description": "Message text (1-500 chars)" },
+        "latitude": { "type": "number", "description": "Optional attached latitude" },
+        "longitude": { "type": "number", "description": "Optional attached longitude" },
+        "memberUids": { "type": "array", "description": "Denormalized operation member UIDs" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["operationId", "senderUid", "senderCallsign", "senderSquad", "targetChannel", "messageType", "body", "memberUids", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/OperatorProfile" },
+      "description": "Private operator profile document scoped strictly to userId"
+    },
+    "/operation_invites/{joinCode}": {
+      "schema": { "$ref": "#/entities/OperationInvite" },
+      "description": "Join code lookup document (get only, no list)"
+    },
+    "/operations/{operationId}": {
+      "schema": { "$ref": "#/entities/Operation" },
+      "description": "CERT operation document accessible to joined members"
+    },
+    "/operations/{operationId}/units/{unitUid}": {
+      "schema": { "$ref": "#/entities/FieldUnit" },
+      "description": "Live unit location and status telemetry inside an operation"
+    },
+    "/operations/{operationId}/zones/{zoneId}": {
+      "schema": { "$ref": "#/entities/PatrolZone" },
+      "description": "Patrol areas and team assignments inside an operation"
+    },
+    "/operations/{operationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CommsMessage" },
+      "description": "Field communications log inside an operation"
+    }
+  }
+}
